@@ -57,19 +57,26 @@ flowchart LR
 
 ## 4. Coût en production hébergée (50 événements et 5 000 réservations par mois)
 
-Hypothèses : 5 000 comptes actifs au plus, 3 appels de fonction par réservation revendeur, un QR code de 1 Ko par billet, 50 spectateurs connectés en moyenne pendant les ventes, pics à 500. Tarifs publics à revérifier avant engagement.
+Prix publics relevés le 11 décembre 2026 sur [supabase.com/pricing](https://supabase.com/pricing), [openfaas.com/pricing](https://www.openfaas.com/pricing/) et [aws.amazon.com/lambda/pricing](https://aws.amazon.com/lambda/pricing/) (région US East), en dollars hors taxes.
 
-| Poste | Volume mensuel | Coût estimé |
-|---|---|---|
-| Supabase Pro (Auth, Postgres, Storage, Realtime) | 5 000 MAU sur 100 000 inclus, base de quelques Mo, 5 Mo de QR codes, moins d'1 M de messages temps réel sur 5 M inclus | environ 25 $ |
-| Fonctions (facturation à l'appel, type Lambda ou Scaleway) | 20 000 appels de 200 ms à 256 Mo, soit 1 000 Go-s | moins de 0,10 $ |
-| Ou OpenFaaS auto-hébergé | une petite VM | 5 à 10 € |
-| E-mails transactionnels (SMTP externe) | 5 000 à 10 000 | 0 à 20 $ |
-| **Total** | | **30 à 55 $ par mois, soit environ 0,01 $ par réservation** |
+Hypothèses : 5 000 comptes actifs au plus ; 20 000 appels de fonction par mois (API des revendeurs et billets) de 200 ms à 256 Mo ; un QR code de 1 Ko par billet ; 50 spectateurs connectés en moyenne pendant les ventes, 500 au plus ; trois mises à jour temps réel par réservation.
 
-- Le coût est presque entièrement fixe (le forfait Supabase). Le volume demandé est loin des quotas inclus.
-- L'offre gratuite ne convient pas en production : mise en pause après une semaine sans activité, pas de sauvegardes.
-- Coûts cachés à surveiller : la licence OpenFaaS (l'édition communautaire n'est pas faite pour un usage commercial, l'édition payante change complètement le calcul), les connexions Realtime au-delà de 500 simultanées lors d'une grosse mise en vente, et un flot de requêtes malveillantes sur l'API des revendeurs (prévoir une limitation de débit par clé).
+| Poste | Besoin mensuel | Inclus dans l'offre | Coût |
+|---|---|---|---|
+| Supabase Pro | | forfait à 25 $, dont 10 $ de calcul | 25 $ |
+| Comptes actifs (Auth) | 5 000 | 100 000, puis 0,00325 $ l'unité | 0 $ |
+| Base Postgres | moins de 100 Mo | 8 Go, puis 0,125 $ le Go | 0 $ |
+| Stockage des QR codes | 5 Mo | 100 Go, puis 0,0213 $ le Go | 0 $ |
+| Realtime, messages | 750 000 | 5 millions, puis 2,50 $ le million | 0 $ |
+| Realtime, connexions simultanées | 500 | 500, puis 10 $ les 1 000 | 0 $ |
+| Fonctions à l'appel (tarif AWS Lambda) | 20 000 appels, 1 024 Go-s | 1 million d'appels et 400 000 Go-s gratuits ; sinon 0,20 $ le million et 0,0000166667 $ le Go-s, soit 0,02 $ | 0 $ |
+| **Total** | | | **25 $ par mois, soit 0,005 $ par réservation** |
+
+- Le coût est fixe : c'est le forfait Supabase. Le besoin représente au plus 15 % de chaque quota, sauf les connexions temps réel, au plafond lors d'un pic. Une mise en vente suivie par 1 500 personnes ajouterait 10 $ ce mois-là.
+- **Garder OpenFaaS en production change le calcul.** L'édition communautaire est limitée à 60 jours d'usage commercial et à 15 fonctions. L'édition Standard coûte 1 250 $ par mois : le total passe à 1 275 $, soit 0,26 $ par réservation, cinquante fois plus. À ce volume, les deux fonctions doivent être portées sur un FaaS facturé à l'appel ; ce sont des conteneurs, seul leur déploiement change.
+- L'offre gratuite de Supabase ne convient pas : projet mis en pause après une semaine sans activité, pas de sauvegardes automatiques.
+- Non chiffré : l'envoi des e-mails de confirmation de compte. Supabase limite son service intégré à 2 messages par heure et demande un serveur SMTP externe en production ; son prix dépend du fournisseur retenu.
+- Risque budgétaire : un flot de requêtes sur l'API des revendeurs (denial of wallet). Parade : limitation de débit par clé et alerte de dépense.
 
 ## 5. Lock-in
 
