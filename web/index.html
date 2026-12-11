@@ -89,7 +89,8 @@ const button = (label, onclick, disabled = false) => h('button', { type: 'button
 
 async function call(fn, args) {            // appelle une fonction SQL et affiche le résultat métier
   const { data, error } = await sb.rpc(fn, args);
-  say(error ? error.message : STATUS[data.status] ?? data.status);
+  const stale = data?.status === 'replayed' && !['pending', 'confirmed'].includes(data.reservation.status);
+  say(error ? error.message : stale ? 'Cette demande correspond à une réservation annulée ou expirée.' : STATUS[data.status] ?? data.status);
   return error ? null : data;
 }
 
@@ -193,7 +194,7 @@ $('logout').addEventListener('click', () => sb.auth.signOut());
 async function start(session) {
   if (live) { sb.removeChannel(live); live = null; }
   $('auth').hidden = !!session; $('app').hidden = $('session').hidden = !session;
-  if (!session) { me = null; return; }
+  if (!session) { me = null; say(); return; }
   const { data: profile } = await sb.from('profiles').select('id, email, role').single();   // le rôle vient de la base, pas du JWT
   me = profile;
   $('who').textContent = `${me.email} (${me.role})`;

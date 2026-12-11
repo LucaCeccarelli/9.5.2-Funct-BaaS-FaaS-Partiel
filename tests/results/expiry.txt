@@ -12,6 +12,6 @@ OK    confirmer deux fois donne la même réponse  (confirmed)
 OK    B annule : la place revient en stock  (seats_taken = 0)
 
 — Remise en vente sans aucune demande (tâche planifiée pg_cron, toutes les 30 s) —
-OK    la place est libérée toute seule  (4 s)
+OK    la place est libérée toute seule  (3 s)
 
 Toutes les vérifications passent

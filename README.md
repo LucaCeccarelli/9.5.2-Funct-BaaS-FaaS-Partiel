@@ -7,7 +7,7 @@ Supabase comme BaaS (Auth, Postgres, Storage, Realtime) et OpenFaaS sur k3d pour
 
 - Livrable d'architecte : [ARCHITECTURE.md](ARCHITECTURE.md)
 - Décisions d'architecture : [docs/adr](docs/adr)
-- Preuves : [tests/results](tests/results) (cloisonnement, remise en vente, test de charge)
+- Preuves : [tests/results](tests/results) (cloisonnement, remise en vente, billets, test de charge)
 
 ## Lancer
 
@@ -16,7 +16,7 @@ Prérequis : Linux, Docker, Node 22 ou plus, `python3`, `curl`, `jq`, `openssl`.
 ```bash
 ./setup.sh        # 3 à 5 minutes la première fois
 npm run web       # front sur http://127.0.0.1:8081
-npm test          # cloisonnement, remise en vente, test de charge
+npm test          # cloisonnement, remise en vente, billets, test de charge (environ 4 minutes)
 ```
 
 `setup.sh` est idempotent. Il fait, dans l'ordre :
@@ -43,6 +43,17 @@ Si le cluster ne démarre pas avec `too many open files`, un autre cluster k3d t
 6. « Annuler » remet la place en vente et révoque le billet : son QR code n'est plus délivré.
 
 ### API des revendeurs
+
+Les deux revendeurs sont simulés par un script, qui ne connaît que l'API et sa clé :
+
+```bash
+npm run reseller -- a events
+npm run reseller -- a reserve <id-événement> client-42 commande-0001   # relancer la même ligne : "replayed", aucune place en plus
+npm run reseller -- a confirm <id-réservation>
+npm run reseller -- b sales                                             # B ne voit pas les ventes de A
+```
+
+Les mêmes appels avec `curl` :
 
 ```bash
 set -a; . ./.env; set +a
@@ -90,22 +101,40 @@ OK    les fonctions revendeur ne sont pas appelables par un utilisateur  (HTTP 4
 
 ```
 │ (index)     │ demandes │ réservée (201/200) │ rejeu reconnu │ complet (409) │ autre │
-│ site        │ 100      │ 80                 │ 20            │ 0             │ 0     │
-│ revendeur-a │ 100      │ 9                  │ 4             │ 87            │ 0     │
-│ revendeur-b │ 100      │ 11                 │ 5             │ 84            │ 0     │
-Durée totale 2.00 s, soit 150 demandes/s ; latence médiane 1288 ms, p95 1896 ms
+│ site        │ 100      │ 77                 │ 20            │ 3             │ 0     │
+│ revendeur-a │ 100      │ 12                 │ 3             │ 85            │ 0     │
+│ revendeur-b │ 100      │ 11                 │ 4             │ 85            │ 0     │
+Durée totale 1.93 s, soit 156 demandes/s ; latence médiane 1195 ms, p95 1803 ms
 
 OK    exactement 100 places vendues  (100 réservations)
 OK    le compteur de l'événement vaut 100 (zéro survente)  (seats_taken = 100 / 100)
 OK    aucun doublon : une seule réservation par demande  (100 clés distinctes)
-OK    une demande rejouée reçoit la même réservation que l'originale  (29 paires original + rejeu servies)
-OK    le décompte par canal totalise 100  ({"site":80,"revendeur-a":9,"revendeur-b":11})
-OK    100 billets générés, un par réservation  (100 billets, prêts en 7.6 s)
+OK    une demande rejouée reçoit la même réservation que l'originale  (27 paires original + rejeu servies)
+OK    le décompte par canal totalise 100  ({"site":77,"revendeur-a":12,"revendeur-b":11})
+OK    100 billets générés, un par réservation  (100 billets, prêts en 7.7 s)
 ```
 
-Le site obtient plus de places que les revendeurs parce que ses demandes arrivent les premières : il appelle la base directement, les revendeurs traversent d'abord la passerelle OpenFaaS. La règle est « premier arrivé, premier servi », sans quota par canal.
+Le site obtient plus de places que les revendeurs parce que ses demandes arrivent en général les premières : il appelle la base directement, les revendeurs traversent d'abord la passerelle OpenFaaS. La règle est « premier arrivé, premier servi », sans quota par canal.
 
-`npm run test:expiry` vérifie la remise en vente : une option échue libère sa place à la demande suivante, ou toute seule en moins de 30 s ([tests/results/expiry.txt](tests/results/expiry.txt)).
+`npm run test:expiry` vérifie la remise en vente : une option échue libère sa place à la demande suivante, ou toute seule en 30 s au plus ([tests/results/expiry.txt](tests/results/expiry.txt)).
+
+## Billets : la preuve
+
+`npm run test:ticket` suit un billet de bout en bout ([tests/results/ticket.txt](tests/results/ticket.txt)) :
+
+```
+OK    la confirmation répond tout de suite, le billet est « en cours de génération » ou déjà prêt  (billet generating après 23 ms)
+OK    la fonction OpenFaaS rend le billet prêt, sans que le client attende  (238 ms après la confirmation)
+OK    trois déclenchements de plus, signés, en parallèle : acceptés sans effet  (already_ready, already_ready, already_ready)
+OK    toujours un seul billet  (1 ligne)
+OK    toujours un seul QR code dans le bucket  (1 fichier)
+OK    signé avec un mauvais secret : refusé  (HTTP 401)
+OK    signature valide mais vieille de 10 minutes (rejeu) : refusée  (HTTP 401)
+OK    un billet resté en attente est relancé tout seul  (prêt en 28 s, tentative n° 2)
+OK    après 3 tentatives, le billet passe en échec au lieu de boucler  (échec constaté en 60 s)
+```
+
+Un billet en échec se remet dans la file avec `update tickets set status = 'generating', attempts = 0 where status = 'failed';` : la tâche planifiée le relance dans la minute.
 
 ## Exigences et réalisation
 
@@ -134,13 +163,14 @@ functions/stack.yaml       les deux fonctions OpenFaaS
 functions/reseller-api/    API des revendeurs (handler.py) et son adaptateur Supabase (backend.py)
 functions/ticket-generator/ génération du QR code (handler.py) et son adaptateur Supabase (backend.py)
 web/index.html             front en une page, sans étape de build
-tests/                     rls.mjs, expiry.mjs, load.mjs, et leurs résultats dans results/
+tests/                     rls.mjs, expiry.mjs, ticket.mjs, load.mjs, et leurs résultats dans results/
+scripts/revendeur.mjs      un revendeur partenaire en ligne de commande
 ARCHITECTURE.md, docs/adr/ livrable d'architecte et décisions
 ```
 
 ## Choix à connaître et limites
 
-- **Réserver puis confirmer.** Le sujet demande un billet « à chaque réservation » et aussi qu'une place « réservée mais non confirmée dans les 10 minutes » revienne en stock. Les deux règles sont conciliées ainsi : « Réserver » pose une option de 10 minutes, « Confirmer » (qui tient lieu de paiement) en fait une réservation ferme, et c'est elle qui déclenche le billet. Aucun QR code n'est émis pour une place qui peut encore repartir en stock. Les trois canaux suivent la même règle.
+- **Réserver puis confirmer.** Dans l'exigence « à chaque réservation, une fonction génère un billet », « réservation » est lu comme « réservation confirmée ». Le sujet demande un billet « à chaque réservation » et aussi qu'une place « réservée mais non confirmée dans les 10 minutes » revienne en stock. Les deux règles sont conciliées ainsi : « Réserver » pose une option de 10 minutes, « Confirmer » (qui tient lieu de paiement) en fait une réservation ferme, et c'est elle qui déclenche le billet. Aucun QR code n'est émis pour une place qui peut encore repartir en stock. Les trois canaux suivent la même règle.
 - **Clé serveur dans les fonctions.** Les deux fonctions utilisent la clé secrète de Supabase. En production, il faudrait un rôle Postgres dédié à chacune, limité à ce qu'elle fait.
 - **Pas de limitation de débit** sur l'API des revendeurs : un revendeur peut poser des options sur tout le stock pendant 10 minutes.
 - **QR code après annulation.** Le billet est révoqué et plus aucune URL n'est délivrée (une URL déjà signée reste valable jusqu'à 60 secondes). Le fichier reste dans le bucket ; une purge périodique est à ajouter. Au contrôle d'accès, la signature du QR code prouve son origine ; la validité se vérifie en base.

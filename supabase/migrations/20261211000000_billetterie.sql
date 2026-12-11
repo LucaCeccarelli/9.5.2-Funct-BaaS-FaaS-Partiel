@@ -128,6 +128,12 @@ begin
   return v_total;
 end $$;
 
+-- Ce que l'appelant reçoit d'une réservation : pas les colonnes internes.
+create function app.reservation_json(r public.reservations) returns jsonb
+language sql immutable set search_path = '' as $$
+  select to_jsonb(r) - 'idempotency_key' - 'reseller_id'
+$$;
+
 create function app.reserve(p_event uuid, p_channel text, p_reseller uuid, p_user uuid,
                             p_buyer text, p_key text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -146,7 +152,7 @@ begin
   select * into r from public.reservations where channel = p_channel and idempotency_key = p_key;
   if found then
     if r.event_id <> p_event then return jsonb_build_object('status', 'key_conflict'); end if;
-    return jsonb_build_object('status', 'replayed', 'reservation', to_jsonb(r));
+    return jsonb_build_object('status', 'replayed', 'reservation', app.reservation_json(r));
   end if;
 
   if ev.starts_at < now() then return jsonb_build_object('status', 'event_closed'); end if;
@@ -173,7 +179,7 @@ begin
     -- le compteur de places aussi.
     return jsonb_build_object('status', 'key_conflict');
   end;
-  return jsonb_build_object('status', 'reserved', 'reservation', to_jsonb(r));
+  return jsonb_build_object('status', 'reserved', 'reservation', app.reservation_json(r));
 end $$;
 
 -- Verrouille l'événement puis la réservation, si elle appartient bien à l'appelant.
@@ -205,7 +211,7 @@ begin
     perform app.release_expired(r.event_id);
     select * into r from public.reservations where id = p_id;
   end if;
-  return jsonb_build_object('status', r.status, 'reservation', to_jsonb(r));   -- confirmer deux fois = même réponse
+  return jsonb_build_object('status', r.status, 'reservation', app.reservation_json(r));   -- confirmer deux fois = même réponse
 end $$;
 
 create function app.cancel(p_id uuid, p_user uuid, p_reseller uuid) returns jsonb
@@ -222,7 +228,7 @@ begin
     -- alors qu'une mise à jour reste filtrée par les RLS.
     update public.tickets set status = 'revoked' where reservation_id = p_id;
   end if;
-  return jsonb_build_object('status', r.status, 'reservation', to_jsonb(r));
+  return jsonb_build_object('status', r.status, 'reservation', app.reservation_json(r));
 end $$;
 
 -- ───────────────────────────── 4. Billets : webhook vers OpenFaaS ─────────────────────────────
@@ -405,8 +411,10 @@ alter table public.reservations enable row level security;
 alter table public.tickets      enable row level security;
 
 revoke all on all tables in schema public from anon, authenticated;
-grant select on public.profiles, public.events, public.reservations, public.tickets,
-                public.event_sales_by_channel to authenticated;
+grant select on public.profiles, public.events, public.tickets, public.event_sales_by_channel to authenticated;
+-- Réservations : ni la clé d'idempotence ni le revendeur ne sont lisibles, même par l'organisateur.
+grant select (id, event_id, channel, user_id, buyer, status, expires_at, created_at, confirmed_at)
+  on public.reservations to authenticated;
 -- L'organisateur ne peut écrire que ces colonnes : ni organizer_id, ni seats_taken.
 grant insert (title, starts_at, venue, capacity) on public.events to authenticated;
 grant update (title, starts_at, venue, capacity) on public.events to authenticated;

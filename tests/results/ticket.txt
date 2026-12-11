@@ -1,0 +1,23 @@
+
+— Génération asynchrone —
+OK    pas de billet tant que la place n'est qu'une option  (aucune ligne tickets)
+OK    un webhook pour une option non confirmée ne produit rien  (ignored)
+OK    la confirmation répond tout de suite, le billet est « en cours de génération » ou déjà prêt  (billet generating après 23 ms)
+OK    la fonction OpenFaaS rend le billet prêt, sans que le client attende  (238 ms après la confirmation)
+
+— Un même déclenchement reçu deux fois —
+OK    trois déclenchements de plus, signés, en parallèle : acceptés sans effet  (already_ready, already_ready, already_ready)
+OK    toujours un seul billet  (1 ligne)
+OK    toujours un seul QR code dans le bucket  (1 fichier)
+
+— Webhook falsifié —
+OK    sans signature : refusé  (HTTP 401)
+OK    signé avec un mauvais secret : refusé  (HTTP 401)
+OK    signature valide mais vieille de 10 minutes (rejeu) : refusée  (HTTP 401)
+
+— Relance et mise en échec (tâche planifiée, chaque minute) —
+OK    un billet resté en attente est relancé tout seul  (prêt en 28 s, tentative n° 2)
+OK    après 3 tentatives, le billet passe en échec au lieu de boucler  (échec constaté en 60 s)
+OK    un billet en échec peut être remis dans la file  (billet ready)
+
+Toutes les vérifications passent

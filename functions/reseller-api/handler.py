@@ -41,7 +41,8 @@ def _route(event, key_hash):
             event_id, buyer = body["event_id"], body.get("buyer", "")
         except (ValueError, KeyError, TypeError):
             return None
-        if not (isinstance(event_id, str) and UUID.match(event_id) and isinstance(buyer, str) and len(buyer) <= 200):
+        if not (isinstance(event_id, str) and UUID.match(event_id) and isinstance(buyer, str)
+                and len(buyer) <= 200 and (buyer.isprintable() or not buyer)):
             return None
         result = backend.rpc("reseller_reserve", p_api_key_hash=key_hash, p_event_id=event_id,
                              p_idempotency_key=event.headers.get("Idempotency-Key", ""), p_buyer=buyer)

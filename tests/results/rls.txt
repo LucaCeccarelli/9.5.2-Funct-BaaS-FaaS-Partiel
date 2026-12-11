@@ -27,7 +27,7 @@ OK    l'organisateur A voit les réservations de son événement  (2 lignes)
 OK    l'organisateur B ne les voit pas  (0 ligne)
 
 — Billets et QR codes —
-OK    alice voit son billet prêt  (cdd7158b-d9ba-4179-b52e-9c9fc853d7eb/c48253f5-514f-46a8-bab9-744a1591b14d.png)
+OK    alice voit son billet prêt  (a9cd0962-f537-485d-824d-2bbb65b7a665/2aea8125-a885-4b32-8f83-26b835b18c7b.png)
 OK    bob ne voit pas le billet d'alice  (0 ligne)
 OK    même l'organisateur ne voit pas le billet (titulaire seulement)  (0 ligne)
 OK    alice télécharge son QR code  (HTTP 200)

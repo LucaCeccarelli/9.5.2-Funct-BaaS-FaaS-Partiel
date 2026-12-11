@@ -10,6 +10,8 @@
     "test:rls": "node tests/rls.mjs",
     "test:expiry": "node tests/expiry.mjs",
     "test:load": "node tests/load.mjs",
-    "test": "npm run -s test:rls && npm run -s test:expiry && npm run -s test:load"
+    "test": "npm run -s test:rls && npm run -s test:expiry && npm run -s test:ticket && npm run -s test:load",
+    "test:ticket": "node tests/ticket.mjs",
+    "reseller": "node scripts/revendeur.mjs"
   }
 }

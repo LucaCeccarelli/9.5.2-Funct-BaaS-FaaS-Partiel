@@ -4,7 +4,7 @@
 
 **Décision.**
 - Le rôle est copié une fois, à l'inscription, dans la table `profiles` par un trigger. Les règles le lisent dans `profiles`, jamais dans les métadonnées du JWT, que l'utilisateur peut modifier lui-même.
-- Deux niveaux de contrôle : des `GRANT` minimaux (lecture seule partout, écriture sur quatre colonnes de `events`) et des politiques RLS par ligne.
+- Deux niveaux de contrôle : des `GRANT` minimaux (lecture seule partout, écriture sur quatre colonnes de `events`, colonnes internes de `reservations` illisibles) et des politiques RLS par ligne.
 - Aucune écriture directe sur `reservations` ni `tickets` : tout passe par trois fonctions SQL (`reserve_seat`, `confirm_reservation`, `cancel_reservation`).
 - La logique interne vit dans un schéma `app` que l'API REST n'expose pas. L'exécution des fonctions est fermée par défaut, puis ouverte une par une.
 

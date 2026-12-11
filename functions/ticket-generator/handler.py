@@ -51,7 +51,7 @@ def handle(event, context):
     ticket = (reservation or {}).get("tickets")
     if not reservation or reservation["status"] != "confirmed" or not ticket:
         return _reply(200, status="ignored")           # annulée entre-temps : rien à produire
-    if ticket["status"] != "generating":
+    if ticket["status"] not in ("generating", "failed"):   # un billet en échec peut encore aboutir
         return _reply(200, status=f"already_{ticket['status']}")   # déclenchement en double
 
     # Contenu du QR : identifiant + signature. La signature prouve que le billet a été émis ici ;

@@ -15,7 +15,7 @@
 - Fonction Edge de Supabase : le sujet demande OpenFaaS, et cela ajouterait du lock-in.
 
 **Conséquences.**
-- `pg_net` et l'édition communautaire d'OpenFaaS ne réessaient pas. La table `tickets` sert de boîte d'envoi : une tâche `pg_cron` relance chaque minute les billets restés `generating`. Ce rejeu est sans danger puisque la fonction est idempotente. Après 3 tentatives, le billet passe à `failed` : la relance ne boucle pas sans fin, et ces lignes forment la file des cas à traiter à la main.
+- `pg_net` et l'édition communautaire d'OpenFaaS ne réessaient pas. La table `tickets` sert de boîte d'envoi : une tâche `pg_cron` relance chaque minute les billets restés `generating`. Ce rejeu est sans danger puisque la fonction est idempotente. Après 3 tentatives, le billet passe à `failed` : la relance ne boucle pas sans fin, et ces lignes forment la file des cas à traiter à la main. `tests/ticket.mjs` rejoue le déclenchement, la falsification, la relance et la mise en échec.
 - Mesuré : 100 billets prêts en 7,6 s après 100 confirmations simultanées.
 - Le QR code contient l'identifiant de la réservation et une signature : elle prouve que le billet a été émis par la billetterie, pas qu'il est encore valable. Le contrôle d'accès doit vérifier en base que la réservation est toujours confirmée.
 - Après une annulation, le fichier reste dans le bucket, sans nouvel accès possible (une URL déjà signée reste valable jusqu'à 60 secondes). Une purge périodique est à ajouter.

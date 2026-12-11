@@ -45,7 +45,7 @@ flowchart LR
 
 - Chaque réservation verrouille la ligne de l'événement (`SELECT ... FOR UPDATE`), vérifie `seats_taken < capacity`, incrémente, insère. Tout dans une transaction.
 - Deux filets : la contrainte `CHECK (seats_taken BETWEEN 0 AND capacity)` et l'unicité `(canal, clé d'idempotence)`.
-- **Coût** : les demandes d'un même événement sont traitées une par une. Observé de bout en bout en local (client, passerelle, fonction et base compris) : 300 demandes simultanées en 2,0 s, soit environ 150 demandes/s sur un seul événement, avec une latence médiane de 1,3 s pendant la rafale. Deux événements différents ne se bloquent pas.
+- **Coût** : les demandes d'un même événement sont traitées une par une. Observé de bout en bout en local (client, passerelle, fonction et base compris) : 300 demandes simultanées en 2,0 s, soit environ 150 demandes/s sur un seul événement, avec une latence médiane de 1,2 s pendant la rafale. Deux événements différents ne se bloquent pas.
 - C'est acceptable ici (5 000 réservations par mois, soit quelques demandes par minute en moyenne). Pour une mise en vente à 10 000 demandes/s, il faudrait une file d'attente en amont ou des lots de places préalloués par canal, au prix d'une réponse différée.
 
 ## 3. Si un revendeur ne reçoit pas la réponse

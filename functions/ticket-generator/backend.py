@@ -36,7 +36,7 @@ def upload_qr(path, png):
 
 
 def mark_ready(reservation_id, path):
-    q = urllib.parse.urlencode({"reservation_id": f"eq.{reservation_id}", "status": "eq.generating"})
+    q = urllib.parse.urlencode({"reservation_id": f"eq.{reservation_id}", "status": "in.(generating,failed)"})
     _call("PATCH", f"/rest/v1/tickets?{q}",
           json.dumps({"status": "ready", "qr_path": path, "ready_at": "now()"}).encode(),
           {"Content-Type": "application/json"})
