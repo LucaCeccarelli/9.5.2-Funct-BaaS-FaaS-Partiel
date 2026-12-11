@@ -1,0 +1,11 @@
+# Sujet du TP
+*.pdf
+# Secrets et fichiers générés
+.env
+web/config.js
+# Outils et dépendances
+bin/
+node_modules/
+functions/template/
+functions/build/
+functions/.secrets/
