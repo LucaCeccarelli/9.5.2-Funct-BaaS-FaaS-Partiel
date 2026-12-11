@@ -1,5 +1,7 @@
 # Billetterie d'événements : Supabase + OpenFaaS
 
+> Luca CECCARELLI INFRES 17
+
 TP du cours FaaS et BaaS (IMT). Une billetterie serverless qui tourne entièrement en local, sans compte cloud :
 Supabase comme BaaS (Auth, Postgres, Storage, Realtime) et OpenFaaS sur k3d pour l'API des revendeurs et la génération asynchrone des billets.
 
