@@ -22,7 +22,7 @@ def _secret(name):
 
 WEBHOOK_SECRET = _secret("ticket-webhook-secret")
 SIGNING_SECRET = _secret("ticket-signing-secret")
-UUID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+UUID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", re.I)
 MAX_AGE = 300  # secondes : au-delà, la requête signée est refusée (anti-rejeu)
 
 
@@ -51,8 +51,8 @@ def handle(event, context):
     ticket = (reservation or {}).get("tickets")
     if not reservation or reservation["status"] != "confirmed" or not ticket:
         return _reply(200, status="ignored")           # annulée entre-temps : rien à produire
-    if ticket["status"] == "ready":
-        return _reply(200, status="already_ready")     # déclenchement en double
+    if ticket["status"] != "generating":
+        return _reply(200, status=f"already_{ticket['status']}")   # déclenchement en double
 
     # Contenu du QR : identifiant + signature. La signature prouve que le billet a été émis ici ;
     # le contrôle d'accès doit encore vérifier en base que la réservation est toujours confirmée.

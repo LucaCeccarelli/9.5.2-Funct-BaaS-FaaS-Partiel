@@ -34,11 +34,11 @@ Si le cluster ne démarre pas avec `too many open files`, un autre cluster k3d t
 ## Parcours à essayer
 
 1. Ouvrir http://127.0.0.1:8081, créer un compte **organisateur**, créer un événement de 3 places.
-2. Dans une fenêtre de navigation privée, créer un compte **participant**. Cliquer sur « Réserver » : la place est en option pendant 10 minutes.
+2. Dans une fenêtre de navigation privée, créer un compte **participant**. Cliquer sur « Réserver » : la place est en option pendant 10 minutes (c'est la règle de remise en vente du sujet ; « Confirmer » tient lieu de paiement et déclenche le billet).
 3. Regarder la première fenêtre : le nombre de places restantes a changé sans recharger la page.
 4. Cliquer sur « Confirmer » : le billet passe de « en cours de génération » à « prêt », avec son QR code.
 5. Vendre une place comme revendeur (ci-dessous) : les deux fenêtres se mettent à jour, et l'organisateur voit la vente dans le canal `revendeur-a`.
-6. « Annuler » remet la place en vente et retire l'accès au QR code.
+6. « Annuler » remet la place en vente et révoque le billet : son QR code n'est plus délivré.
 
 ### API des revendeurs
 
@@ -60,7 +60,7 @@ curl -s -X DELETE $API/reservations/<id-reservation>         -H "X-API-Key: $RES
 
 Le contrôle est fait par la base : droits `GRANT` par colonne, politiques RLS par ligne, et aucune écriture directe sur les réservations ou les billets. Le front n'ajoute aucune règle.
 
-**Automatiquement** : `npm run test:rls` crée deux organisateurs et deux participants, puis tente 39 actions avec leurs vrais jetons. Extrait du résultat réel ([tests/results/rls.txt](tests/results/rls.txt)) :
+**Automatiquement** : `npm run test:rls` crée deux organisateurs et deux participants, puis tente 42 actions avec leurs vrais jetons. Extrait du résultat réel ([tests/results/rls.txt](tests/results/rls.txt)) :
 
 ```
 OK    il ne peut pas changer son rôle dans profiles  (HTTP 403)
@@ -89,14 +89,14 @@ OK    les fonctions revendeur ne sont pas appelables par un utilisateur  (HTTP 4
 ```
 │ (index)     │ demandes │ réservée (201/200) │ rejeu reconnu │ complet (409) │ autre │
 │ site        │ 100      │ 80                 │ 20            │ 0             │ 0     │
-│ revendeur-a │ 100      │ 9                  │ 2             │ 89            │ 0     │
+│ revendeur-a │ 100      │ 9                  │ 4             │ 87            │ 0     │
 │ revendeur-b │ 100      │ 11                 │ 5             │ 84            │ 0     │
-Durée totale 1.98 s, soit 151 demandes/s ; latence médiane 1277 ms, p95 1880 ms
+Durée totale 2.00 s, soit 150 demandes/s ; latence médiane 1288 ms, p95 1896 ms
 
 OK    exactement 100 places vendues  (100 réservations)
 OK    le compteur de l'événement vaut 100 (zéro survente)  (seats_taken = 100 / 100)
 OK    aucun doublon : une seule réservation par demande  (100 clés distinctes)
-OK    une demande rejouée reçoit la même réservation que l'originale  (27 paires original + rejeu servies)
+OK    une demande rejouée reçoit la même réservation que l'originale  (29 paires original + rejeu servies)
 OK    le décompte par canal totalise 100  ({"site":80,"revendeur-a":9,"revendeur-b":11})
 OK    100 billets générés, un par réservation  (100 billets, prêts en 7.6 s)
 ```
@@ -118,7 +118,7 @@ Le site obtient plus de places que les revendeurs parce que ses demandes arriven
 | Chacun ses ventes, l'organisateur voit tout par canal | Fonctions `reseller_*` filtrées par revendeur ; vue `event_sales_by_channel` soumise aux RLS |
 | Billet avec QR code, asynchrone | Trigger, webhook `pg_net` signé HMAC, `/async-function/ticket-generator`, PNG dans un bucket privé |
 | Billet accessible au seul titulaire | RLS sur `tickets` et politique de stockage liée au billet ; URL signée de 60 s |
-| Un déclenchement reçu deux fois, un seul billet | Clé primaire `tickets.reservation_id`, chemin de fichier déterministe, dépôt en `upsert` |
+| Un déclenchement reçu deux fois, un seul billet | Clé primaire `tickets.reservation_id`, chemin de fichier déterministe, dépôt en `upsert` ; relance automatique, puis état `failed` après 3 tentatives |
 | Places restantes en temps réel | Publication Realtime sur `events`, `reservations` et `tickets` ; le front s'abonne par websocket |
 | Aucun secret dans le front ni dans Git | Secrets générés par `setup.sh` vers `.env` (ignoré), Vault et secrets OpenFaaS ; le front n'a que la clé publique |
 
@@ -141,7 +141,7 @@ ARCHITECTURE.md, docs/adr/ livrable d'architecte et décisions
 - **Réserver puis confirmer.** Le sujet demande un billet « à chaque réservation » et aussi qu'une place « réservée mais non confirmée dans les 10 minutes » revienne en stock. Les deux règles sont conciliées ainsi : « Réserver » pose une option de 10 minutes, « Confirmer » (qui tient lieu de paiement) en fait une réservation ferme, et c'est elle qui déclenche le billet. Aucun QR code n'est émis pour une place qui peut encore repartir en stock. Les trois canaux suivent la même règle.
 - **Clé serveur dans les fonctions.** Les deux fonctions utilisent la clé secrète de Supabase. En production, il faudrait un rôle Postgres dédié à chacune, limité à ce qu'elle fait.
 - **Pas de limitation de débit** sur l'API des revendeurs : un revendeur peut poser des options sur tout le stock pendant 10 minutes.
-- **QR code après annulation.** L'accès est retiré tout de suite, mais le fichier reste dans le bucket ; une purge périodique est à ajouter. Au contrôle d'accès, la signature du QR code prouve son origine ; la validité se vérifie en base.
+- **QR code après annulation.** Le billet est révoqué et plus aucune URL n'est délivrée (une URL déjà signée reste valable jusqu'à 60 secondes). Le fichier reste dans le bucket ; une purge périodique est à ajouter. Au contrôle d'accès, la signature du QR code prouve son origine ; la validité se vérifie en base.
 - **Limite de connexion relevée en local** (`sign_in_sign_ups` dans `supabase/config.jsonc`) pour que le test de charge puisse connecter 80 participants d'un coup. À remettre à 30 en production.
-- **Front** testé dans Chrome sur le parcours ci-dessus, pas sur d'autres navigateurs. Il charge `supabase-js` depuis un CDN.
+- **Front** testé dans Chrome sur le parcours ci-dessus, depuis une session vierge, pas sur d'autres navigateurs. Il charge `supabase-js` depuis un CDN.
 - **Un refus « complet » n'est pas mémorisé** : rejoué plus tard, il peut réussir si une place s'est libérée.

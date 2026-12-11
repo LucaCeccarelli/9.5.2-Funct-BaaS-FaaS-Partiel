@@ -88,7 +88,7 @@ Hypothèses : 5 000 comptes actifs au plus ; 20 000 appels de fonction par mois 
 | Lectures et `rpc` depuis le front (`supabase-js`) | Supabase | fort | écrire une petite API et réécrire les appels du front |
 | Realtime | Supabase | moyen | websocket maison sur `LISTEN/NOTIFY` |
 | Storage et URL signées | Supabase | faible | S3 ou MinIO, URL présignées |
-| Webhook `pg_net`, Vault, `pg_cron` | Supabase | moyen | table d'envoi lue par un worker, planificateur externe |
+| Webhook `pg_net`, `pg_cron`, Vault | extensions Postgres open source pour les deux premières, Vault propre à Supabase | faible à moyen | les installer ailleurs, ou une table d'envoi lue par un worker ; un autre coffre à secrets |
 | `stack.yaml`, signature `handle(event, context)`, file `/async-function` | OpenFaaS | faible | les fonctions sont des conteneurs : les porter sur Knative ou Cloud Run, remplacer la file |
 
 **Ce qu'il faudrait changer pour quitter Supabase** : dans l'ordre d'effort, l'authentification, puis les appels du front, puis le temps réel. La règle métier la plus sensible (le stock) ne bouge pas, elle est en SQL standard.

@@ -88,8 +88,10 @@ create index reservations_pending_idx on public.reservations (expires_at) where 
 -- Un billet par réservation : la clé primaire rend la génération idempotente.
 create table public.tickets (
   reservation_id uuid primary key references public.reservations on delete cascade,
-  status         text not null default 'generating' check (status in ('generating', 'ready')),
+  status         text not null default 'generating'
+                 check (status in ('generating', 'ready', 'failed', 'revoked')),
   qr_path        text,
+  attempts       int  not null default 0,                    -- appels envoyés à la fonction
   created_at     timestamptz not null default now(),
   dispatched_at  timestamptz,
   ready_at       timestamptz
@@ -157,14 +159,20 @@ begin
     return jsonb_build_object('status', 'already_reserved');
   end if;
 
-  update public.events set seats_taken = seats_taken + 1
-  where id = p_event and seats_taken < capacity;
-  if not found then return jsonb_build_object('status', 'sold_out'); end if;
+  begin
+    update public.events set seats_taken = seats_taken + 1
+    where id = p_event and seats_taken < capacity;
+    if not found then return jsonb_build_object('status', 'sold_out'); end if;
 
-  insert into public.reservations (event_id, channel, reseller_id, user_id, buyer, idempotency_key, expires_at)
-  values (p_event, p_channel, p_reseller, p_user, coalesce(nullif(trim(p_buyer), ''), 'inconnu'),
-          p_key, now() + interval '10 minutes')
-  returning * into r;
+    insert into public.reservations (event_id, channel, reseller_id, user_id, buyer, idempotency_key, expires_at)
+    values (p_event, p_channel, p_reseller, p_user, coalesce(nullif(trim(p_buyer), ''), 'inconnu'),
+            p_key, now() + interval '10 minutes')
+    returning * into r;
+  exception when unique_violation then
+    -- La même clé vient d'être utilisée pour un autre événement (verrou différent) : le bloc est annulé,
+    -- le compteur de places aussi.
+    return jsonb_build_object('status', 'key_conflict');
+  end;
   return jsonb_build_object('status', 'reserved', 'reservation', to_jsonb(r));
 end $$;
 
@@ -210,7 +218,9 @@ begin
   if r.status in ('pending', 'confirmed') then
     update public.reservations set status = 'cancelled', expires_at = null where id = p_id returning * into r;
     update public.events set seats_taken = seats_taken - 1 where id = r.event_id;   -- la place revient en stock
-    delete from public.tickets where reservation_id = p_id;                         -- le billet n'est plus valable
+    -- Le billet est révoqué, pas supprimé : Realtime diffuse les suppressions à tous les abonnés,
+    -- alors qu'une mise à jour reste filtrée par les RLS.
+    update public.tickets set status = 'revoked' where reservation_id = p_id;
   end if;
   return jsonb_build_object('status', r.status, 'reservation', to_jsonb(r));
 end $$;
@@ -240,7 +250,7 @@ begin
       'Content-Type', 'application/json',
       'X-Timestamp', v_ts,
       'X-Signature', encode(extensions.hmac(v_ts || '.' || v_body::text, v_secret, 'sha256'), 'hex')));
-  update public.tickets set dispatched_at = now() where reservation_id = p_reservation;
+  update public.tickets set dispatched_at = now(), attempts = attempts + 1 where reservation_id = p_reservation;
 end $$;
 
 -- À la confirmation : le billet apparaît « en cours de génération », la fonction est appelée en asynchrone.
@@ -256,12 +266,22 @@ create trigger reservation_confirmed after update of status on public.reservatio
   for each row when (new.status = 'confirmed' and old.status is distinct from 'confirmed')
   execute function app.on_reservation_confirmed();
 
--- Tâches planifiées : balayage des options échues, et relance des billets restés en attente
--- (pg_net ne réessaie pas : la table `tickets` sert de boîte d'envoi).
+-- Relance des billets restés en attente plus d'une minute (pg_net ne réessaie pas : la table `tickets`
+-- sert de boîte d'envoi). Après 3 tentatives, le billet passe en échec au lieu de boucler sans fin :
+-- `select * from tickets where status = 'failed'` est la file des cas à traiter à la main.
+create function app.retry_tickets() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.tickets set status = 'failed'
+  where status = 'generating' and attempts >= 3
+    and coalesce(dispatched_at, created_at) < now() - interval '1 minute';
+  perform app.dispatch_ticket(reservation_id) from public.tickets
+  where status = 'generating' and coalesce(dispatched_at, created_at) < now() - interval '1 minute';
+end $$;
+
+-- Tâches planifiées.
 select cron.schedule('release-expired-holds', '30 seconds', 'select app.release_expired()');
-select cron.schedule('redispatch-pending-tickets', '* * * * *',
-  $$select app.dispatch_ticket(reservation_id) from public.tickets
-    where status = 'generating' and coalesce(dispatched_at, created_at) < now() - interval '1 minute'$$);
+select cron.schedule('retry-pending-tickets', '* * * * *', 'select app.retry_tickets()');
 
 -- ───────────────────────────── 5. API exposée ─────────────────────────────
 
@@ -271,6 +291,9 @@ language plpgsql security definer set search_path = '' as $$
 begin
   if app.my_role() is distinct from 'participant' then
     raise exception 'réservé aux participants' using errcode = '42501';
+  end if;
+  if p_idempotency_key is null or length(p_idempotency_key) not between 8 and 150 then
+    return jsonb_build_object('status', 'invalid_idempotency_key');
   end if;
   -- La clé est préfixée par l'identifiant du participant : deux utilisateurs qui choisiraient la même
   -- clé ne peuvent pas retomber sur la réservation l'un de l'autre.
@@ -399,7 +422,8 @@ create policy "un organisateur crée ses événements, à venir" on public.event
               and starts_at > now());
 create policy "un organisateur modifie ses événements" on public.events for update to authenticated
   using (organizer_id = (select auth.uid()))
-  with check (organizer_id = (select auth.uid()) and (select app.my_role()) = 'organisateur');
+  with check (organizer_id = (select auth.uid()) and (select app.my_role()) = 'organisateur'
+              and starts_at > now());
 
 create policy "le participant voit ses réservations, l'organisateur celles de ses événements"
   on public.reservations for select to authenticated
@@ -428,7 +452,7 @@ values ('tickets', 'tickets', false, 102400, array['image/png']);
 create policy "le titulaire lit le QR code de son billet" on storage.objects for select to authenticated
   using (bucket_id = 'tickets' and exists (
     select 1 from public.tickets t join public.reservations r on r.id = t.reservation_id
-    where t.qr_path = objects.name and r.user_id = (select auth.uid())));
+    where t.qr_path = objects.name and t.status = 'ready' and r.user_id = (select auth.uid())));
 
 -- ───────────────────────────── 8. Temps réel ─────────────────────────────
 -- Realtime applique les mêmes RLS : chacun ne reçoit que les lignes qu'il a le droit de lire.

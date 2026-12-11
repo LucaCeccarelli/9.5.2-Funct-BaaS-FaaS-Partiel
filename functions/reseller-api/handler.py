@@ -15,9 +15,9 @@ import re
 
 from . import backend
 
-UUID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+UUID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", re.I)
 HTTP = {"reserved": 201, "replayed": 200, "ok": 200, "pending": 200, "confirmed": 200, "cancelled": 200,
-        "generating": 200, "ready": 200, "unauthorized": 401, "not_found": 404, "sold_out": 409,
+        "generating": 200, "ready": 200, "failed": 200, "revoked": 409, "unauthorized": 401, "not_found": 404, "sold_out": 409,
         "event_closed": 409, "expired": 409, "key_conflict": 422, "invalid_idempotency_key": 400}
 
 
@@ -43,8 +43,12 @@ def _route(event, key_hash):
             return None
         if not (isinstance(event_id, str) and UUID.match(event_id) and isinstance(buyer, str) and len(buyer) <= 200):
             return None
-        return backend.rpc("reseller_reserve", p_api_key_hash=key_hash, p_event_id=event_id,
-                           p_idempotency_key=event.headers.get("Idempotency-Key", ""), p_buyer=buyer)
+        result = backend.rpc("reseller_reserve", p_api_key_hash=key_hash, p_event_id=event_id,
+                             p_idempotency_key=event.headers.get("Idempotency-Key", ""), p_buyer=buyer)
+        # Rejeu d'une demande dont la réservation a depuis été annulée ou a expiré : le client ne tient plus de place.
+        if result["status"] == "replayed" and result["reservation"]["status"] not in ("pending", "confirmed"):
+            result["http"] = 409
+        return result
     if method == "POST" and len(parts) == 3 and parts[0] == "reservations" and parts[2] == "confirm":
         result = backend.rpc("reseller_confirm", p_api_key_hash=key_hash, p_reservation_id=parts[1])
         if result["status"] == "cancelled":         # on ne confirme pas une vente annulée

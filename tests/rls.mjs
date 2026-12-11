@@ -37,6 +37,8 @@ r = await api('/rest/v1/events', { method: 'POST', token: orgA.token, body: { ti
 check('il ne peut pas créer un événement au nom d\'un autre', denied(r), `HTTP ${r.status}`);
 r = await api('/rest/v1/events', { method: 'POST', token: orgA.token, body: { title: 'x', venue: 'x', capacity: 1, starts_at: '2020-01-01' } });
 check('il ne peut pas créer un événement dans le passé', denied(r), `HTTP ${r.status}`);
+r = await api(`/rest/v1/events?id=eq.${evA.id}`, { method: 'PATCH', token: orgA.token, body: { starts_at: '2020-01-01' } });
+check('ni déplacer un événement dans le passé', denied(r), `HTTP ${r.status}`);
 
 console.log('\n— Réservations —');
 const aliceKey = key();
@@ -99,6 +101,13 @@ r = await reseller(env.RESELLER_B_KEY, 'GET', '/sales');
 check('B ne voit pas la vente de A', !r.data.sales.some((s) => s.id === sale.id) && r.data.sales.every((s) => s.id !== sale.id), `canal ${r.data.channel}`);
 r = await reseller(env.RESELLER_B_KEY, 'DELETE', `/reservations/${sale.id}`);
 check('B ne peut pas annuler la vente de A', r.status === 404, `HTTP ${r.status}`);
+const saleKey = key();
+const other = await reseller(env.RESELLER_A_KEY, 'POST', '/reservations', { body: { event_id: evA.id, buyer: 'client-43' }, idempotencyKey: saleKey });
+r = await reseller(env.RESELLER_A_KEY, 'POST', '/reservations', { body: { event_id: evB.id, buyer: 'client-43' }, idempotencyKey: saleKey });
+check('la même clé pour un autre événement est refusée', r.status === 422, `HTTP ${r.status} ${r.data.status}`);
+await reseller(env.RESELLER_A_KEY, 'DELETE', `/reservations/${other.data.reservation.id}`);
+r = await reseller(env.RESELLER_A_KEY, 'POST', '/reservations', { body: { event_id: evA.id, buyer: 'client-43' }, idempotencyKey: saleKey });
+check('rejouer une demande dont la vente a été annulée ne fait pas croire à une place', r.status === 409, `HTTP ${r.status} ${r.data.status}`);
 await reseller(env.RESELLER_A_KEY, 'DELETE', `/reservations/${sale.id}`);
 r = await reseller(env.RESELLER_A_KEY, 'POST', `/reservations/${sale.id}/confirm`);
 check('confirmer une vente annulée est refusé', r.status === 409, `HTTP ${r.status}`);

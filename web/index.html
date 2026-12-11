@@ -128,7 +128,7 @@ async function renderTickets() {
       // Bucket privé : URL signée valable 60 s, délivrée seulement au titulaire (politique de stockage).
       const { data } = await sb.storage.from('tickets').createSignedUrl(r.tickets.qr_path, 60);
       if (data) qr = h('img', { className: 'qr', src: data.signedUrl, alt: `QR code du billet pour ${r.events.title}` });
-    } else status = 'Billet en cours de génération…';
+    } else status = r.tickets?.status === 'failed' ? 'Échec de la génération du billet : contactez l\'organisateur' : 'Billet en cours de génération…';
     return h('tr', {}, h('td', {}, r.events.title, h('br'), h('span', { className: 'muted', textContent: `${fmt(r.events.starts_at)}, ${r.events.venue}` })),
       h('td', { textContent: status }), h('td', {}, qr), h('td', {}, ...actions));
   }));
@@ -212,7 +212,7 @@ async function start(session) {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tickets' }, reloadSoon)
     .subscribe();
 }
-let currentUser;
+let currentUser = null;
 sb.auth.onAuthStateChange((_event, session) => {
   if (session?.user.id === currentUser) return;          // rafraîchissement de jeton : rien à refaire
   currentUser = session?.user.id;

@@ -12,6 +12,7 @@ OK    un autre organisateur ne peut pas le modifier  (0 ligne modifiée)
 OK    l'organisateur ne peut pas toucher au compteur de places  (HTTP 403)
 OK    il ne peut pas créer un événement au nom d'un autre  (HTTP 403)
 OK    il ne peut pas créer un événement dans le passé  (HTTP 403)
+OK    ni déplacer un événement dans le passé  (HTTP 403)
 
 — Réservations —
 OK    alice réserve une place  (reserved)
@@ -26,7 +27,7 @@ OK    l'organisateur A voit les réservations de son événement  (2 lignes)
 OK    l'organisateur B ne les voit pas  (0 ligne)
 
 — Billets et QR codes —
-OK    alice voit son billet prêt  (7e60079e-a076-4b0b-8af3-c860720cfc58/7ecda538-2105-4153-9c3c-0a93be5b57e7.png)
+OK    alice voit son billet prêt  (cdd7158b-d9ba-4179-b52e-9c9fc853d7eb/c48253f5-514f-46a8-bab9-744a1591b14d.png)
 OK    bob ne voit pas le billet d'alice  (0 ligne)
 OK    même l'organisateur ne voit pas le billet (titulaire seulement)  (0 ligne)
 OK    alice télécharge son QR code  (HTTP 200)
@@ -42,10 +43,12 @@ OK    le revendeur A vend une place  (HTTP 201)
 OK    A retrouve sa vente  (1 vente(s))
 OK    B ne voit pas la vente de A  (canal revendeur-b)
 OK    B ne peut pas annuler la vente de A  (HTTP 404)
+OK    la même clé pour un autre événement est refusée  (HTTP 422 key_conflict)
+OK    rejouer une demande dont la vente a été annulée ne fait pas croire à une place  (HTTP 409 replayed)
 OK    confirmer une vente annulée est refusé  (HTTP 409)
 OK    les fonctions revendeur ne sont pas appelables par un utilisateur  (HTTP 403)
 OK    la table des revendeurs n'est lisible par aucun utilisateur  (HTTP 403)
-OK    l'organisateur A voit toutes les ventes, par canal  ([{"channel":"revendeur-a","pending":0,"confirmed":0,"cancelled":1},{"channel":"site","pending":0,"confirmed":0,"cancelled":2}])
+OK    l'organisateur A voit toutes les ventes, par canal  ([{"channel":"revendeur-a","pending":0,"confirmed":0,"cancelled":2},{"channel":"site","pending":0,"confirmed":0,"cancelled":2}])
 OK    l'organisateur B ne voit rien de cet événement  (0 ligne)
 
 Toutes les vérifications passent

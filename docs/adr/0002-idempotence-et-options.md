@@ -16,4 +16,5 @@
 - Pas de double vente, y compris quand l'original et son rejeu arrivent en même temps (ils attendent le même verrou).
 - La clé est propre à chaque revendeur et, sur le site, à chaque participant (elle est préfixée par son identifiant) : personne ne peut retomber sur la réservation d'un autre en réutilisant sa clé.
 - Un refus « complet » n'est pas mémorisé : le rejouer peut réussir si une place s'est libérée entre-temps.
+- Rejouer une demande dont la réservation a été annulée ou a expiré renvoie 409, pour que le client ne croie pas tenir une place. Réutiliser une clé pour un autre événement renvoie 422.
 - Le front demande un clic « Confirmer » après « Réserver ». C'est voulu : les trois canaux suivent la même règle.

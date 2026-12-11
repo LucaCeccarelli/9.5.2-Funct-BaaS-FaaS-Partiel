@@ -6,10 +6,10 @@ Réponses reçues par canal :
 │ (index)     │ demandes │ réservée (201/200) │ rejeu reconnu │ complet (409) │ autre │
 ├─────────────┼──────────┼────────────────────┼───────────────┼───────────────┼───────┤
 │ site        │ 100      │ 80                 │ 20            │ 0             │ 0     │
-│ revendeur-a │ 100      │ 9                  │ 2             │ 89            │ 0     │
+│ revendeur-a │ 100      │ 9                  │ 4             │ 87            │ 0     │
 │ revendeur-b │ 100      │ 11                 │ 5             │ 84            │ 0     │
 └─────────────┴──────────┴────────────────────┴───────────────┴───────────────┴───────┘
-Durée totale 1.98 s, soit 151 demandes/s ; latence médiane 1277 ms, p95 1880 ms
+Durée totale 2.00 s, soit 150 demandes/s ; latence médiane 1288 ms, p95 1896 ms
 
 État de la base : places vendues par canal
 ┌─────────────┬────────┐
@@ -24,7 +24,7 @@ OK    toutes les demandes ont reçu une réponse métier (aucune erreur)  (201 r
 OK    exactement 100 places vendues  (100 réservations)
 OK    le compteur de l'événement vaut 100 (zéro survente)  (seats_taken = 100 / 100)
 OK    aucun doublon : une seule réservation par demande  (100 clés distinctes)
-OK    une demande rejouée reçoit la même réservation que l'originale  (27 paires original + rejeu servies)
+OK    une demande rejouée reçoit la même réservation que l'originale  (29 paires original + rejeu servies)
 OK    les réponses « réservée » correspondent aux lignes en base  (100 réponses)
 OK    le décompte par canal totalise 100  ({"site":80,"revendeur-a":9,"revendeur-b":11})
 
