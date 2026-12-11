@@ -33,7 +33,7 @@ def _reply(code, **body):
 def _authentic(event):
     ts = event.headers.get("X-Timestamp", "")
     expected = hmac.new(WEBHOOK_SECRET, ts.encode() + b"." + event.body, hashlib.sha256).hexdigest()
-    return (hmac.compare_digest(event.headers.get("X-Signature", ""), expected)
+    return (hmac.compare_digest(event.headers.get("X-Signature", "").encode(), expected.encode())
             and ts.isdigit() and abs(time.time() - int(ts)) <= MAX_AGE)
 
 
@@ -54,7 +54,8 @@ def handle(event, context):
     if ticket["status"] == "ready":
         return _reply(200, status="already_ready")     # déclenchement en double
 
-    # Contenu du QR : identifiant + signature, vérifiable au contrôle d'accès sans appeler la base.
+    # Contenu du QR : identifiant + signature. La signature prouve que le billet a été émis ici ;
+    # le contrôle d'accès doit encore vérifier en base que la réservation est toujours confirmée.
     proof = hmac.new(SIGNING_SECRET, reservation_id.encode(), hashlib.sha256).hexdigest()[:32]
     png = io.BytesIO()
     segno.make(f"{reservation_id}.{proof}", error="m").save(png, kind="png", scale=6, border=2)

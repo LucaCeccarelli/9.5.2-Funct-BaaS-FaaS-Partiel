@@ -261,7 +261,7 @@ create trigger reservation_confirmed after update of status on public.reservatio
 select cron.schedule('release-expired-holds', '30 seconds', 'select app.release_expired()');
 select cron.schedule('redispatch-pending-tickets', '* * * * *',
   $$select app.dispatch_ticket(reservation_id) from public.tickets
-    where status = 'generating' and dispatched_at < now() - interval '1 minute'$$);
+    where status = 'generating' and coalesce(dispatched_at, created_at) < now() - interval '1 minute'$$);
 
 -- ───────────────────────────── 5. API exposée ─────────────────────────────
 
@@ -272,8 +272,11 @@ begin
   if app.my_role() is distinct from 'participant' then
     raise exception 'réservé aux participants' using errcode = '42501';
   end if;
+  -- La clé est préfixée par l'identifiant du participant : deux utilisateurs qui choisiraient la même
+  -- clé ne peuvent pas retomber sur la réservation l'un de l'autre.
   return app.reserve(p_event_id, 'site', null, auth.uid(),
-                     (select email from public.profiles where id = auth.uid()), p_idempotency_key);
+                     (select email from public.profiles where id = auth.uid()),
+                     auth.uid()::text || ':' || p_idempotency_key);
 end $$;
 
 create function public.confirm_reservation(p_reservation_id uuid) returns jsonb
@@ -391,8 +394,9 @@ create policy "son propre profil" on public.profiles for select to authenticated
 
 create policy "événements visibles par tout utilisateur connecté" on public.events for select to authenticated
   using (true);
-create policy "un organisateur crée ses événements" on public.events for insert to authenticated
-  with check (organizer_id = (select auth.uid()) and (select app.my_role()) = 'organisateur');
+create policy "un organisateur crée ses événements, à venir" on public.events for insert to authenticated
+  with check (organizer_id = (select auth.uid()) and (select app.my_role()) = 'organisateur'
+              and starts_at > now());
 create policy "un organisateur modifie ses événements" on public.events for update to authenticated
   using (organizer_id = (select auth.uid()))
   with check (organizer_id = (select auth.uid()) and (select app.my_role()) = 'organisateur');

@@ -46,7 +46,10 @@ def _route(event, key_hash):
         return backend.rpc("reseller_reserve", p_api_key_hash=key_hash, p_event_id=event_id,
                            p_idempotency_key=event.headers.get("Idempotency-Key", ""), p_buyer=buyer)
     if method == "POST" and len(parts) == 3 and parts[0] == "reservations" and parts[2] == "confirm":
-        return backend.rpc("reseller_confirm", p_api_key_hash=key_hash, p_reservation_id=parts[1])
+        result = backend.rpc("reseller_confirm", p_api_key_hash=key_hash, p_reservation_id=parts[1])
+        if result["status"] == "cancelled":         # on ne confirme pas une vente annulée
+            result["http"] = 409
+        return result
     if method == "DELETE" and len(parts) == 2 and parts[0] == "reservations":
         return backend.rpc("reseller_cancel", p_api_key_hash=key_hash, p_reservation_id=parts[1])
     if method == "GET" and len(parts) == 3 and parts[0] == "reservations" and parts[2] == "ticket":
@@ -69,4 +72,4 @@ def handle(event, context):
         return _reply(502, {"status": "backend_unavailable"})
     if result is None:
         return _reply(400, {"status": "bad_request"})
-    return _reply(HTTP.get(result["status"], 500), result)
+    return _reply(result.pop("http", None) or HTTP.get(result["status"], 500), result)

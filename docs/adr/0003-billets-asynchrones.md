@@ -17,4 +17,6 @@
 **Conséquences.**
 - `pg_net` et l'édition communautaire d'OpenFaaS ne réessaient pas. La table `tickets` sert de boîte d'envoi : une tâche `pg_cron` relance chaque minute les billets restés `generating`. Ce rejeu est sans danger puisque la fonction est idempotente.
 - Mesuré : 100 billets prêts en 7,6 s après 100 confirmations simultanées.
+- Le QR code contient l'identifiant de la réservation et une signature : elle prouve que le billet a été émis par la billetterie, pas qu'il est encore valable. Le contrôle d'accès doit vérifier en base que la réservation est toujours confirmée.
+- Après une annulation, le fichier reste dans le bucket, sans aucun accès possible. Une purge périodique est à ajouter.
 - La fonction utilise la clé secrète de Supabase, plus large que nécessaire. En production : un rôle Postgres dédié limité à `tickets` et au bucket.

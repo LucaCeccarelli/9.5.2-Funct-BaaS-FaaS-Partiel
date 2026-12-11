@@ -14,6 +14,6 @@
 
 **Conséquences.**
 - Pas de double vente, y compris quand l'original et son rejeu arrivent en même temps (ils attendent le même verrou).
-- La clé est propre à chaque canal : deux revendeurs peuvent utiliser la même valeur sans se gêner.
+- La clé est propre à chaque revendeur et, sur le site, à chaque participant (elle est préfixée par son identifiant) : personne ne peut retomber sur la réservation d'un autre en réutilisant sa clé.
 - Un refus « complet » n'est pas mémorisé : le rejouer peut réussir si une place s'est libérée entre-temps.
 - Le front demande un clic « Confirmer » après « Réserver ». C'est voulu : les trois canaux suivent la même règle.

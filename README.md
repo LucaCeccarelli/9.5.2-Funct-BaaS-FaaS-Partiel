@@ -60,7 +60,7 @@ curl -s -X DELETE $API/reservations/<id-reservation>         -H "X-API-Key: $RES
 
 Le contrôle est fait par la base : droits `GRANT` par colonne, politiques RLS par ligne, et aucune écriture directe sur les réservations ou les billets. Le front n'ajoute aucune règle.
 
-**Automatiquement** : `npm run test:rls` crée deux organisateurs et deux participants, puis tente 36 actions avec leurs vrais jetons. Extrait du résultat réel ([tests/results/rls.txt](tests/results/rls.txt)) :
+**Automatiquement** : `npm run test:rls` crée deux organisateurs et deux participants, puis tente 39 actions avec leurs vrais jetons. Extrait du résultat réel ([tests/results/rls.txt](tests/results/rls.txt)) :
 
 ```
 OK    il ne peut pas changer son rôle dans profiles  (HTTP 403)
@@ -68,7 +68,8 @@ OK    modifier ses métadonnées Auth ne donne aucun droit (création d'événem
 OK    un autre organisateur ne peut pas le modifier  (0 ligne modifiée)
 OK    l'organisateur ne peut pas toucher au compteur de places  (HTTP 403)
 OK    insertion directe dans reservations refusée (il faut passer par reserve_seat)  (HTTP 403)
-OK    bob ne voit pas la réservation d'alice  (0 ligne)
+OK    bob réutilise la clé d'idempotence d'alice : il obtient sa propre réservation, pas celle d'alice  (reserved)
+OK    bob ne voit pas la réservation d'alice  (1 ligne, la sienne)
 OK    l'organisateur B ne les voit pas  (0 ligne)
 OK    même l'organisateur ne voit pas le billet (titulaire seulement)  (0 ligne)
 OK    bob ne peut pas le télécharger  (HTTP 400)
@@ -88,15 +89,15 @@ OK    les fonctions revendeur ne sont pas appelables par un utilisateur  (HTTP 4
 ```
 │ (index)     │ demandes │ réservée (201/200) │ rejeu reconnu │ complet (409) │ autre │
 │ site        │ 100      │ 80                 │ 20            │ 0             │ 0     │
-│ revendeur-a │ 100      │ 10                 │ 3             │ 87            │ 0     │
-│ revendeur-b │ 100      │ 10                 │ 4             │ 86            │ 0     │
-Durée totale 2.01 s, soit 149 demandes/s ; latence médiane 1192 ms, p95 1901 ms
+│ revendeur-a │ 100      │ 9                  │ 2             │ 89            │ 0     │
+│ revendeur-b │ 100      │ 11                 │ 5             │ 84            │ 0     │
+Durée totale 1.98 s, soit 151 demandes/s ; latence médiane 1277 ms, p95 1880 ms
 
 OK    exactement 100 places vendues  (100 réservations)
 OK    le compteur de l'événement vaut 100 (zéro survente)  (seats_taken = 100 / 100)
 OK    aucun doublon : une seule réservation par demande  (100 clés distinctes)
 OK    une demande rejouée reçoit la même réservation que l'originale  (27 paires original + rejeu servies)
-OK    le décompte par canal totalise 100  ({"site":80,"revendeur-a":10,"revendeur-b":10})
+OK    le décompte par canal totalise 100  ({"site":80,"revendeur-a":9,"revendeur-b":11})
 OK    100 billets générés, un par réservation  (100 billets, prêts en 7.6 s)
 ```
 
@@ -137,9 +138,10 @@ ARCHITECTURE.md, docs/adr/ livrable d'architecte et décisions
 
 ## Choix à connaître et limites
 
-- **Réserver puis confirmer.** Il n'y a pas de paiement dans ce TP : le bouton « Confirmer » en tient lieu. Le billet est généré à la confirmation, pas à la prise d'option, pour ne pas émettre de QR code sur une place qui peut repartir en stock.
+- **Réserver puis confirmer.** Le sujet demande un billet « à chaque réservation » et aussi qu'une place « réservée mais non confirmée dans les 10 minutes » revienne en stock. Les deux règles sont conciliées ainsi : « Réserver » pose une option de 10 minutes, « Confirmer » (qui tient lieu de paiement) en fait une réservation ferme, et c'est elle qui déclenche le billet. Aucun QR code n'est émis pour une place qui peut encore repartir en stock. Les trois canaux suivent la même règle.
 - **Clé serveur dans les fonctions.** Les deux fonctions utilisent la clé secrète de Supabase. En production, il faudrait un rôle Postgres dédié à chacune, limité à ce qu'elle fait.
-- **Pas de limitation de débit** sur l'API des revendeurs.
+- **Pas de limitation de débit** sur l'API des revendeurs : un revendeur peut poser des options sur tout le stock pendant 10 minutes.
+- **QR code après annulation.** L'accès est retiré tout de suite, mais le fichier reste dans le bucket ; une purge périodique est à ajouter. Au contrôle d'accès, la signature du QR code prouve son origine ; la validité se vérifie en base.
 - **Limite de connexion relevée en local** (`sign_in_sign_ups` dans `supabase/config.jsonc`) pour que le test de charge puisse connecter 80 participants d'un coup. À remettre à 30 en production.
 - **Front** testé dans Chrome sur le parcours ci-dessus, pas sur d'autres navigateurs. Il charge `supabase-js` depuis un CDN.
 - **Un refus « complet » n'est pas mémorisé** : rejoué plus tard, il peut réussir si une place s'est libérée.

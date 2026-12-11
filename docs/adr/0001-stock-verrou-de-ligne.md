@@ -12,6 +12,6 @@
 
 **Conséquences.**
 - Zéro survente, prouvé par `tests/load.mjs` : 300 demandes simultanées, exactement 100 places vendues.
-- Les demandes d'un même événement sont sérialisées : environ 150 demandes/s mesurées en local. C'est le plafond accepté.
+- Les demandes d'un même événement sont sérialisées. Observé de bout en bout en local : environ 150 demandes/s sur un seul événement. Le débit du verrou seul n'a pas été isolé ; ce niveau suffit largement au besoin.
 - Toutes les fonctions prennent les verrous dans le même ordre (événement, puis réservation), ce qui évite les interblocages.
 - La règle est en SQL standard : elle survit à un changement de fournisseur.

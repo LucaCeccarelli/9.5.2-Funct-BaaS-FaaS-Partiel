@@ -35,11 +35,18 @@ r = await api(`/rest/v1/events?id=eq.${evA.id}`, { method: 'PATCH', token: orgA.
 check('l\'organisateur ne peut pas toucher au compteur de places', denied(r), `HTTP ${r.status}`);
 r = await api('/rest/v1/events', { method: 'POST', token: orgA.token, body: { title: 'x', venue: 'x', capacity: 1, starts_at: '2030-01-01', organizer_id: orgB.id } });
 check('il ne peut pas créer un événement au nom d\'un autre', denied(r), `HTTP ${r.status}`);
+r = await api('/rest/v1/events', { method: 'POST', token: orgA.token, body: { title: 'x', venue: 'x', capacity: 1, starts_at: '2020-01-01' } });
+check('il ne peut pas créer un événement dans le passé', denied(r), `HTTP ${r.status}`);
 
 console.log('\n— Réservations —');
-r = await rpc(alice.token, 'reserve_seat', { p_event_id: evA.id, p_idempotency_key: key() });
+const aliceKey = key();
+r = await rpc(alice.token, 'reserve_seat', { p_event_id: evA.id, p_idempotency_key: aliceKey });
 check('alice réserve une place', r.data.status === 'reserved', r.data.status);
 const resa = r.data.reservation;
+r = await rpc(bob.token, 'reserve_seat', { p_event_id: evA.id, p_idempotency_key: aliceKey });
+check('bob réutilise la clé d\'idempotence d\'alice : il obtient sa propre réservation, pas celle d\'alice',
+  r.data.status === 'reserved' && r.data.reservation.user_id === bob.id && r.data.reservation.id !== resa.id, r.data.status);
+await rpc(bob.token, 'cancel_reservation', { p_reservation_id: r.data.reservation.id });
 r = await rpc(alice.token, 'reserve_seat', { p_event_id: evA.id, p_idempotency_key: key() });
 check('une seule place par participant et par événement', r.data.status === 'already_reserved', r.data.status);
 r = await rpc(orgA.token, 'reserve_seat', { p_event_id: evA.id, p_idempotency_key: key() });
@@ -48,12 +55,12 @@ r = await api('/rest/v1/reservations', { method: 'POST', token: bob.token, body:
 check('insertion directe dans reservations refusée (il faut passer par reserve_seat)', denied(r), `HTTP ${r.status}`);
 r = await api(`/rest/v1/reservations?id=eq.${resa.id}`, { method: 'PATCH', token: alice.token, body: { status: 'confirmed' } });
 check('modification directe d\'une réservation refusée', denied(r), `HTTP ${r.status}`);
-r = await api('/rest/v1/reservations?select=id', { token: bob.token });
-check('bob ne voit pas la réservation d\'alice', rows(r) === 0, `${rows(r)} ligne`);
+r = await api('/rest/v1/reservations?select=id,user_id', { token: bob.token });
+check('bob ne voit pas la réservation d\'alice', r.data.every((x) => x.user_id === bob.id), `${rows(r)} ligne, la sienne`);
 r = await rpc(bob.token, 'cancel_reservation', { p_reservation_id: resa.id });
 check('bob ne peut pas annuler la réservation d\'alice', r.data.status === 'not_found', r.data.status);
 r = await api('/rest/v1/reservations?select=id,buyer', { token: orgA.token });
-check('l\'organisateur A voit les réservations de son événement', rows(r) === 1 && r.data[0].buyer === alice.email, `${rows(r)} ligne`);
+check('l\'organisateur A voit les réservations de son événement', r.data.some((x) => x.buyer === alice.email), `${rows(r)} lignes`);
 r = await api('/rest/v1/reservations?select=id', { token: orgB.token });
 check('l\'organisateur B ne les voit pas', rows(r) === 0, `${rows(r)} ligne`);
 
@@ -92,6 +99,9 @@ r = await reseller(env.RESELLER_B_KEY, 'GET', '/sales');
 check('B ne voit pas la vente de A', !r.data.sales.some((s) => s.id === sale.id) && r.data.sales.every((s) => s.id !== sale.id), `canal ${r.data.channel}`);
 r = await reseller(env.RESELLER_B_KEY, 'DELETE', `/reservations/${sale.id}`);
 check('B ne peut pas annuler la vente de A', r.status === 404, `HTTP ${r.status}`);
+await reseller(env.RESELLER_A_KEY, 'DELETE', `/reservations/${sale.id}`);
+r = await reseller(env.RESELLER_A_KEY, 'POST', `/reservations/${sale.id}/confirm`);
+check('confirmer une vente annulée est refusé', r.status === 409, `HTTP ${r.status}`);
 r = await rpc(alice.token, 'reseller_sales', { p_api_key_hash: 'x' });
 check('les fonctions revendeur ne sont pas appelables par un utilisateur', denied(r), `HTTP ${r.status}`);
 r = await api('/rest/v1/resellers?select=*', { token: orgA.token });
