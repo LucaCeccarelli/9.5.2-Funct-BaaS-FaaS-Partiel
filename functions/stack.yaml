@@ -1,0 +1,43 @@
+# Deux fonctions OpenFaaS (template python3-http). Build, push et déploiement : ../setup.sh
+version: 1.0
+provider:
+  name: openfaas
+  gateway: http://127.0.0.1:8090
+
+configuration:
+  templates:
+    - name: python3-http
+
+functions:
+  # API des revendeurs partenaires : identifie l'appelant par sa clé d'API, puis appelle la base.
+  reseller-api:
+    lang: python3-http
+    handler: ./reseller-api
+    image: billetterie-registry.localhost:5000/reseller-api:latest
+    secrets: [supabase-secret-key]
+    environment:
+      supabase_url: http://host.k3d.internal:54321          # Supabase vu depuis le cluster
+      supabase_public_url: http://127.0.0.1:54321           # Supabase vu par le client (URL signées)
+      read_timeout: 15s
+      write_timeout: 15s
+      exec_timeout: 15s
+    limits: {memory: 256Mi}
+    labels:
+      com.openfaas.scale.min: 1
+      com.openfaas.scale.max: 5
+
+  # Génération du billet (QR code), appelée en asynchrone par le webhook de la base.
+  ticket-generator:
+    lang: python3-http
+    handler: ./ticket-generator
+    image: billetterie-registry.localhost:5000/ticket-generator:latest
+    secrets: [supabase-secret-key, ticket-webhook-secret, ticket-signing-secret]
+    environment:
+      supabase_url: http://host.k3d.internal:54321
+      read_timeout: 15s
+      write_timeout: 15s
+      exec_timeout: 15s
+    limits: {memory: 256Mi}
+    labels:
+      com.openfaas.scale.min: 1
+      com.openfaas.scale.max: 5
