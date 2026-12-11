@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billetterie</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1c1c1c; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; margin-top: 2rem; border-bottom: 1px solid #ccc; padding-bottom: .25rem; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+  table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #e3e3e3; vertical-align: middle; }
+  form { display: grid; gap: .6rem; max-width: 24rem; } label { display: grid; gap: .2rem; }
+  input, button { font: inherit; padding: .4rem .6rem; } button { cursor: pointer; } button + button { margin-left: .4rem; }
+  fieldset { border: 1px solid #ccc; } fieldset label { display: inline; margin-right: 1rem; }
+  .remaining { font-variant-numeric: tabular-nums; font-weight: 600; } .full { color: #a11; }
+  .muted { color: #666; } .qr { width: 132px; height: 132px; image-rendering: pixelated; display: block; }
+  #message { min-height: 1.5rem; font-weight: 600; } [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Billetterie</h1>
+  <div id="session" hidden><span id="who"></span> <button id="logout" type="button">Se déconnecter</button></div>
+</header>
+<p id="message" role="status" aria-live="polite"></p>
+
+<section id="auth" hidden>
+  <form id="auth-form">
+    <label>E-mail <input name="email" type="email" required autocomplete="email"></label>
+    <label>Mot de passe <input name="password" type="password" required minlength="6" autocomplete="current-password"></label>
+    <fieldset>
+      <legend>Rôle (à l'inscription uniquement, définitif)</legend>
+      <label><input type="radio" name="role" value="participant" checked> Participant</label>
+      <label><input type="radio" name="role" value="organisateur"> Organisateur</label>
+    </fieldset>
+    <div><button name="action" value="login">Se connecter</button><button name="action" value="signup">Créer un compte</button></div>
+  </form>
+</section>
+
+<main id="app" hidden>
+  <h2>Événements à venir <span class="muted">(places restantes en temps réel)</span></h2>
+  <table><thead><tr><th>Événement</th><th>Date</th><th>Lieu</th><th>Places restantes</th><th></th></tr></thead><tbody id="events"></tbody></table>
+
+  <section id="participant" hidden>
+    <h2>Mes billets</h2>
+    <table><thead><tr><th>Événement</th><th>Statut</th><th>QR code</th><th></th></tr></thead><tbody id="tickets"></tbody></table>
+  </section>
+
+  <section id="organizer" hidden>
+    <h2 id="event-form-title">Créer un événement</h2>
+    <form id="event-form">
+      <label>Titre <input name="title" required maxlength="200"></label>
+      <label>Date et heure <input name="starts_at" type="datetime-local" required></label>
+      <label>Lieu <input name="venue" required maxlength="200"></label>
+      <label>Capacité <input name="capacity" type="number" min="1" required></label>
+      <div><button>Enregistrer</button><button type="reset">Annuler la saisie</button></div>
+    </form>
+    <h2>Réservations de mes événements</h2>
+    <div id="sales"></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+// Le front ne contient aucune règle d'accès : il affiche ce que la base accepte de lui renvoyer (RLS).
+const { supabaseUrl, supabaseKey } = window.BILLETTERIE_CONFIG;
+const sb = supabase.createClient(supabaseUrl, supabaseKey);
+const $ = (id) => document.getElementById(id);
+const STATUS = { reserved: 'Place réservée : confirmez-la dans les 10 minutes.', replayed: 'Demande déjà prise en compte.',
+  sold_out: 'Complet.', already_reserved: 'Vous avez déjà une place pour cet événement.', event_closed: 'Événement passé.',
+  confirmed: 'Réservation confirmée, billet en cours de génération.', cancelled: 'Réservation annulée, la place est remise en vente.',
+  expired: 'Trop tard : l\'option a expiré, la place a été remise en vente.', not_found: 'Réservation introuvable.' };
+let me = null;            // { id, email, role }
+let events = new Map();   // id -> événement
+let mine = [];            // réservations visibles par l'utilisateur
+let editing = null;       // id de l'événement en cours de modification
+let live = null;          // canal temps réel
+const pendingKeys = {};   // une clé d'idempotence par tentative de réservation, réutilisée si l'envoi échoue
+
+function h(tag, props = {}, ...children) {   // crée un élément ; le texte passe par textContent (pas d'injection HTML)
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children.filter((c) => c != null));
+  return el;
+}
+const say = (text = '') => { $('message').textContent = text; };
+const fmt = (d) => new Date(d).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+const button = (label, onclick, disabled = false) => h('button', { type: 'button', textContent: label, onclick, disabled });
+
+async function call(fn, args) {            // appelle une fonction SQL et affiche le résultat métier
+  const { data, error } = await sb.rpc(fn, args);
+  say(error ? error.message : STATUS[data.status] ?? data.status);
+  return error ? null : data;
+}
+
+async function reserve(eventId) {
+  pendingKeys[eventId] ??= crypto.randomUUID();
+  const data = await call('reserve_seat', { p_event_id: eventId, p_idempotency_key: pendingKeys[eventId] });
+  if (data) delete pendingKeys[eventId];
+  await loadMine();
+}
+const confirmSeat = (id) => call('confirm_reservation', { p_reservation_id: id }).then(loadMine);
+const cancelSeat = (id) => call('cancel_reservation', { p_reservation_id: id }).then(loadMine);
+
+function renderEvents() {
+  const active = new Set(mine.filter((r) => ['pending', 'confirmed'].includes(r.status)).map((r) => r.event_id));
+  const upcoming = [...events.values()].filter((e) => new Date(e.starts_at) >= new Date()).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  $('events').replaceChildren(...upcoming.map((e) => {
+    const left = e.capacity - e.seats_taken;
+    let action = null;
+    if (me.role === 'participant') action = active.has(e.id) ? h('span', { className: 'muted', textContent: 'Déjà réservé' }) : button('Réserver', () => reserve(e.id), left <= 0);
+    else if (e.organizer_id === me.id) action = button('Modifier', () => editEvent(e));
+    return h('tr', {}, h('td', { textContent: e.title }), h('td', { textContent: fmt(e.starts_at) }), h('td', { textContent: e.venue }),
+      h('td', { className: 'remaining' + (left <= 0 ? ' full' : ''), textContent: left <= 0 ? 'Complet' : `${left} / ${e.capacity}` }), h('td', {}, action));
+  }));
+  if (!upcoming.length) $('events').append(h('tr', {}, h('td', { colSpan: 5, className: 'muted', textContent: 'Aucun événement à venir.' })));
+}
+
+async function renderTickets() {
+  const visible = mine.filter((r) => ['pending', 'confirmed'].includes(r.status));
+  const rows = await Promise.all(visible.map(async (r) => {
+    let status, qr = null, actions = [button('Annuler', () => cancelSeat(r.id))];
+    if (r.status === 'pending') {
+      status = `À confirmer avant ${new Date(r.expires_at).toLocaleTimeString('fr-FR', { timeStyle: 'short' })}`;
+      actions.unshift(button('Confirmer', () => confirmSeat(r.id)));
+    } else if (r.tickets?.status === 'ready') {
+      status = 'Billet prêt';
+      // Bucket privé : URL signée valable 60 s, délivrée seulement au titulaire (politique de stockage).
+      const { data } = await sb.storage.from('tickets').createSignedUrl(r.tickets.qr_path, 60);
+      if (data) qr = h('img', { className: 'qr', src: data.signedUrl, alt: `QR code du billet pour ${r.events.title}` });
+    } else status = 'Billet en cours de génération…';
+    return h('tr', {}, h('td', {}, r.events.title, h('br'), h('span', { className: 'muted', textContent: `${fmt(r.events.starts_at)}, ${r.events.venue}` })),
+      h('td', { textContent: status }), h('td', {}, qr), h('td', {}, ...actions));
+  }));
+  $('tickets').replaceChildren(...rows);
+  if (!rows.length) $('tickets').append(h('tr', {}, h('td', { colSpan: 4, className: 'muted', textContent: 'Aucun billet pour le moment.' })));
+}
+
+async function renderSales() {
+  const { data: channels } = await sb.from('event_sales_by_channel').select('*');
+  const own = [...events.values()].filter((e) => e.organizer_id === me.id);
+  $('sales').replaceChildren(...own.map((e) => {
+    const perChannel = (channels ?? []).filter((c) => c.event_id === e.id)
+      .map((c) => `${c.channel} : ${c.confirmed} confirmée(s), ${c.pending} en option, ${c.cancelled} annulée(s), ${c.expired} expirée(s)`);
+    const list = mine.filter((r) => r.event_id === e.id);
+    return h('div', {}, h('h3', { textContent: `${e.title} (${e.seats_taken} / ${e.capacity} places prises)` }),
+      h('p', { className: 'muted', textContent: perChannel.join(' · ') || 'Aucune réservation.' }),
+      list.length ? h('table', {}, h('thead', {}, h('tr', {}, ...['Acheteur', 'Canal', 'Statut', 'Date'].map((t) => h('th', { textContent: t })))),
+        h('tbody', {}, ...list.map((r) => h('tr', {}, h('td', { textContent: r.buyer }), h('td', { textContent: r.channel }),
+          h('td', { textContent: r.status }), h('td', { textContent: fmt(r.created_at) }))))) : null);
+  }));
+  if (!own.length) $('sales').append(h('p', { className: 'muted', textContent: 'Vous n\'avez pas encore créé d\'événement.' }));
+}
+
+async function loadMine() {
+  const embed = me.role === 'participant' ? ', events(title, starts_at, venue), tickets(status, qr_path)' : '';
+  const { data } = await sb.from('reservations').select('id, event_id, status, channel, buyer, expires_at, created_at' + embed).order('created_at');
+  mine = data ?? [];
+  renderEvents();
+  await (me.role === 'participant' ? renderTickets() : renderSales());
+}
+let reloadTimer;
+const reloadSoon = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(loadMine, 200); };
+
+function editEvent(e) {
+  editing = e.id;
+  const f = $('event-form');
+  f.title.value = e.title; f.venue.value = e.venue; f.capacity.value = e.capacity;
+  f.starts_at.value = new Date(new Date(e.starts_at) - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  $('event-form-title').textContent = `Modifier « ${e.title} »`;
+  f.title.focus();
+}
+$('event-form').addEventListener('reset', () => { editing = null; $('event-form-title').textContent = 'Créer un événement'; });
+$('event-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  const row = { title: f.title.value, venue: f.venue.value, capacity: Number(f.capacity.value), starts_at: new Date(f.starts_at.value).toISOString() };
+  const { error } = editing ? await sb.from('events').update(row).eq('id', editing) : await sb.from('events').insert(row);
+  say(error ? (error.code === '23514' ? 'Capacité invalide : elle ne peut pas passer sous le nombre de places déjà prises.' : error.message) : 'Événement enregistré.');
+  if (!error) f.reset();
+});
+
+$('auth-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.target, email = f.email.value, password = f.password.value;
+  const { error } = ev.submitter.value === 'signup'
+    ? await sb.auth.signUp({ email, password, options: { data: { role: f.role.value } } })
+    : await sb.auth.signInWithPassword({ email, password });
+  say(error ? error.message : '');
+});
+$('logout').addEventListener('click', () => sb.auth.signOut());
+
+async function start(session) {
+  if (live) { sb.removeChannel(live); live = null; }
+  $('auth').hidden = !!session; $('app').hidden = $('session').hidden = !session;
+  if (!session) { me = null; return; }
+  const { data: profile } = await sb.from('profiles').select('id, email, role').single();   // le rôle vient de la base, pas du JWT
+  me = profile;
+  $('who').textContent = `${me.email} (${me.role})`;
+  $('participant').hidden = me.role !== 'participant'; $('organizer').hidden = me.role !== 'organisateur';
+  const { data } = await sb.from('events').select('*');
+  events = new Map((data ?? []).map((e) => [e.id, e]));
+  await loadMine();
+  // Temps réel : Postgres pousse chaque changement, filtré par les mêmes RLS que les lectures.
+  live = sb.channel('billetterie')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, (p) => {
+      if (p.eventType === 'DELETE') events.delete(p.old.id); else events.set(p.new.id, p.new);
+      renderEvents();
+      if (me.role === 'organisateur') reloadSoon();
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'reservations' }, reloadSoon)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tickets' }, reloadSoon)
+    .subscribe();
+}
+let currentUser;
+sb.auth.onAuthStateChange((_event, session) => {
+  if (session?.user.id === currentUser) return;          // rafraîchissement de jeton : rien à refaire
+  currentUser = session?.user.id;
+  setTimeout(() => start(session), 0);                   // hors du verrou d'authentification de supabase-js
+});
+</script>
+</body>
+</html>
