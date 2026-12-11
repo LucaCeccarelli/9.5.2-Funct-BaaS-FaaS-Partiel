@@ -1,0 +1,48 @@
+
+— Rôles —
+OK    un participant ne lit que son propre profil  (1 ligne)
+OK    il ne peut pas changer son rôle dans profiles  (HTTP 403)
+OK    modifier ses métadonnées Auth ne donne aucun droit (création d'événement refusée)  (HTTP 403)
+OK    un rôle inconnu à l'inscription devient participant  (participant)
+OK    un visiteur non connecté ne lit rien  (HTTP 401)
+
+— Événements —
+OK    l'organisateur modifie son événement  (1 ligne modifiée)
+OK    un autre organisateur ne peut pas le modifier  (0 ligne modifiée)
+OK    l'organisateur ne peut pas toucher au compteur de places  (HTTP 403)
+OK    il ne peut pas créer un événement au nom d'un autre  (HTTP 403)
+
+— Réservations —
+OK    alice réserve une place  (reserved)
+OK    une seule place par participant et par événement  (already_reserved)
+OK    un organisateur ne peut pas réserver  (HTTP 403)
+OK    insertion directe dans reservations refusée (il faut passer par reserve_seat)  (HTTP 403)
+OK    modification directe d'une réservation refusée  (HTTP 403)
+OK    bob ne voit pas la réservation d'alice  (0 ligne)
+OK    bob ne peut pas annuler la réservation d'alice  (not_found)
+OK    l'organisateur A voit les réservations de son événement  (1 ligne)
+OK    l'organisateur B ne les voit pas  (0 ligne)
+
+— Billets et QR codes —
+OK    alice voit son billet prêt  (7498605b-a331-4695-bc8c-07ad19c5d94b/18601db9-ca81-4063-a195-4088cf5a06dc.png)
+OK    bob ne voit pas le billet d'alice  (0 ligne)
+OK    même l'organisateur ne voit pas le billet (titulaire seulement)  (0 ligne)
+OK    alice télécharge son QR code  (HTTP 200)
+OK    bob ne peut pas le télécharger  (HTTP 400)
+OK    pas d'accès public au QR code  (HTTP 400)
+OK    un utilisateur ne peut pas déposer de fichier dans le bucket  (HTTP 400)
+OK    après annulation, le QR code n'est plus accessible  (HTTP 400)
+
+— Revendeurs —
+OK    API sans clé : refusée  (HTTP 401)
+OK    API avec une mauvaise clé : refusée  (HTTP 401)
+OK    le revendeur A vend une place  (HTTP 201)
+OK    A retrouve sa vente  (1 vente(s))
+OK    B ne voit pas la vente de A  (canal revendeur-b)
+OK    B ne peut pas annuler la vente de A  (HTTP 404)
+OK    les fonctions revendeur ne sont pas appelables par un utilisateur  (HTTP 403)
+OK    la table des revendeurs n'est lisible par aucun utilisateur  (HTTP 403)
+OK    l'organisateur A voit toutes les ventes, par canal  ([{"channel":"revendeur-a","pending":1,"confirmed":0,"cancelled":0},{"channel":"site","pending":0,"confirmed":0,"cancelled":1}])
+OK    l'organisateur B ne voit rien de cet événement  (0 ligne)
+
+Toutes les vérifications passent

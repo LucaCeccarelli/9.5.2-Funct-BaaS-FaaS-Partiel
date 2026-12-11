@@ -1,0 +1,17 @@
+
+— Remise en vente au moment d'une nouvelle demande —
+OK    A prend la dernière place : option de 10 minutes  (10 min)
+OK    B est refusé : complet  (HTTP 409 sold_out)
+OK    option de A échue : B obtient la place  (HTTP 201 reserved)
+OK    A ne peut plus confirmer son option échue  (HTTP 409 expired)
+OK    toujours une seule place prise  (seats_taken = 1)
+
+— Une place confirmée n'expire pas, une annulation la libère —
+OK    B confirme dans les temps  (confirmed)
+OK    confirmer deux fois donne la même réponse  (confirmed)
+OK    B annule : la place revient en stock  (seats_taken = 0)
+
+— Remise en vente sans aucune demande (tâche planifiée pg_cron, toutes les 30 s) —
+OK    la place est libérée toute seule  (16 s)
+
+Toutes les vérifications passent

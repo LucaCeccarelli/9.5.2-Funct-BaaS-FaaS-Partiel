@@ -1,0 +1,36 @@
+Préparation : 1 organisateur, 1 événement de 100 places, 80 participants...
+Envoi de 300 demandes simultanées...
+
+Réponses reçues par canal :
+┌─────────────┬──────────┬────────────────────┬───────────────┬───────────────┬───────┐
+│ (index)     │ demandes │ réservée (201/200) │ rejeu reconnu │ complet (409) │ autre │
+├─────────────┼──────────┼────────────────────┼───────────────┼───────────────┼───────┤
+│ site        │ 100      │ 80                 │ 20            │ 0             │ 0     │
+│ revendeur-a │ 100      │ 10                 │ 3             │ 87            │ 0     │
+│ revendeur-b │ 100      │ 10                 │ 4             │ 86            │ 0     │
+└─────────────┴──────────┴────────────────────┴───────────────┴───────────────┴───────┘
+Durée totale 2.01 s, soit 149 demandes/s ; latence médiane 1192 ms, p95 1901 ms
+
+État de la base : places vendues par canal
+┌─────────────┬────────┐
+│ (index)     │ Values │
+├─────────────┼────────┤
+│ site        │ 80     │
+│ revendeur-a │ 10     │
+│ revendeur-b │ 10     │
+│ TOTAL       │ 100    │
+└─────────────┴────────┘
+OK    toutes les demandes ont reçu une réponse métier (aucune erreur)  (201 reserved, 200 reserved, 200 replayed, 409 sold_out)
+OK    exactement 100 places vendues  (100 réservations)
+OK    le compteur de l'événement vaut 100 (zéro survente)  (seats_taken = 100 / 100)
+OK    aucun doublon : une seule réservation par demande  (100 clés distinctes)
+OK    une demande rejouée reçoit la même réservation que l'originale  (27 paires original + rejeu servies)
+OK    les réponses « réservée » correspondent aux lignes en base  (100 réponses)
+OK    le décompte par canal totalise 100  ({"site":80,"revendeur-a":10,"revendeur-b":10})
+
+Suite : confirmation des 100 ventes et génération asynchrone des billets...
+OK    les 100 ventes sont confirmées  (100 confirmées)
+OK    100 billets générés, un par réservation  (100 billets, prêts en 7.6 s)
+OK    une demande de plus sur chaque canal est refusée : complet  (sold_out, sold_out, sold_out)
+
+Toutes les vérifications passent
